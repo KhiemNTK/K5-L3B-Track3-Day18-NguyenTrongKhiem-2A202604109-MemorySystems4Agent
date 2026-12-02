@@ -1,0 +1,6 @@
+Command: python -X utf8 -B lab/tools/test_lab.py lab/tests/student/test_agents.py -k confidence_threshold -q
+
+Confidence comparison: threshold 0.7 retains confirmed "trà sen"; threshold 0.4 accepts tentative "cà phê".
+
+.                                                                        [100%]
+1 passed, 5 deselected in 0.05s

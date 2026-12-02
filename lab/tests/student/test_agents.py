@@ -141,3 +141,23 @@ def test_profile_correction_ignores_questions_and_future_jobs(tmp_path: Path) ->
             assert value in text
         for value in ("Quy Nhơn", "data analyst", "Vinh", "product manager", "Đà Lạt", "sales manager"):
             assert value not in text
+
+
+def test_confidence_threshold_keeps_uncertain_fact_from_overwriting_confirmed_fact(tmp_path: Path) -> None:
+    cautious_config = replace(make_config(tmp_path / "cautious"), confidence_threshold=0.7)
+    permissive_config = replace(make_config(tmp_path / "permissive"), confidence_threshold=0.4)
+    cautious = AdvancedAgent(cautious_config, force_offline=True)
+    permissive = AdvancedAgent(permissive_config, force_offline=True)
+
+    for agent in (cautious, permissive):
+        agent.reply("user", "learn", "Đồ uống yêu thích là trà sen.")
+        agent.reply("user", "learn", "Hình như đồ uống yêu thích là cà phê.")
+
+    cautious_fact = cautious._read_profile_facts("user")["favorite_drink"]
+    permissive_fact = permissive._read_profile_facts("user")["favorite_drink"]
+    assert cautious_fact == "trà sen"
+    assert permissive_fact == "cà phê"
+    cautious_after_restart = AdvancedAgent(cautious_config)
+    permissive_after_restart = AdvancedAgent(permissive_config)
+    assert "trà sen" in cautious_after_restart.reply("user", "recall", "Đồ uống yêu thích là gì?")["response"]
+    assert "cà phê" in permissive_after_restart.reply("user", "recall", "Đồ uống yêu thích là gì?")["response"]

@@ -9,7 +9,7 @@ from memory_store import (
     CompactMemoryManager,
     UserProfileStore,
     estimate_tokens,
-    extract_profile_updates,
+    extract_profile_updates_with_confidence,
 )
 from model_provider import build_chat_model
 from vi_text import normalize_text
@@ -44,6 +44,8 @@ class AdvancedAgent:
 
     def __init__(self, config: LabConfig | None = None, force_offline: bool = False) -> None:
         self.config = config or load_config()
+        if not 0.0 <= self.config.confidence_threshold <= 1.0:
+            raise ValueError("confidence_threshold must be between 0 and 1")
         self.force_offline = force_offline
         self.profile_store = UserProfileStore(self.config.state_dir / "profiles")
         self.compact_memory = CompactMemoryManager(
@@ -96,7 +98,11 @@ class AdvancedAgent:
         6. Append the assistant reply and update token counters.
         """
 
-        updates = extract_profile_updates(message)
+        updates = {
+            key: value
+            for key, (value, confidence) in extract_profile_updates_with_confidence(message).items()
+            if confidence >= self.config.confidence_threshold
+        }
         self._persist_profile_updates(user_id, updates)
 
         memory_thread_id = self._memory_thread_id(user_id, thread_id)

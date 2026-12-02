@@ -268,6 +268,18 @@ def extract_profile_updates(message: str) -> dict[str, str]:
     return updates
 
 
+def extract_profile_updates_with_confidence(message: str) -> dict[str, tuple[str, float]]:
+    """TODO B1: attach a deterministic, explainable confidence to each extracted fact."""
+
+    uncertain = re.compile(r"\b(?:hình như|có lẽ|chưa chắc|không chắc|không nhớ rõ|nghe nói)\b", re.IGNORECASE)
+    updates: dict[str, tuple[str, float]] = {}
+    for sentence in split_sentences(message):
+        confidence = 0.45 if uncertain.search(sentence) else 0.95
+        for key, value in extract_profile_updates(sentence).items():
+            updates[key] = (value, confidence)
+    return updates
+
+
 def _shorten(text: str, limit: int = 180) -> str:
     if len(text) <= limit:
         return text

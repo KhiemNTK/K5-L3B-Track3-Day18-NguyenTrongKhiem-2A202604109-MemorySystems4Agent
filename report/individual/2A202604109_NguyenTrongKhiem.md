@@ -69,7 +69,7 @@ Mức tăng hồ sơ 459 byte và 284 byte đo kích thước file trên đĩa c
 | `test_compact_reduces_prompt_load_on_long_thread` | Cùng chuỗi 20 lượt, Advanced có compaction và xử lý ít prompt token hơn. Summary vẫn trả lại nội dung về hàng đợi. |
 | `test_profile_correction_ignores_questions_and_future_jobs` | Ca ngoài dataset cập nhật nghề và nơi ở, bỏ địa điểm đi họp, dự định, phủ định và câu recall thiếu dấu hỏi. Kiểm tra cả file và response sau khi tạo lại instance. |
 
-Lượt chạy ban đầu phát hiện hai lỗi. Baseline trả tên của user khác nếu dùng chung thread ID. Advanced ghi nghề dự định thành nghề hiện tại. Khóa phiên Baseline được mở rộng thành cặp user/thread. Bộ trích xuất kiểm tra từ chỉ ý định và phủ định trước khi ghi fact. Sau khi sửa, nhóm test cá nhân qua **5/5**, autograder qua **27/27**, toàn bộ suite qua **52/52** và checker khớp **39/39** file khóa. [Test cá nhân](../../lab/tests/student/test_agents.py), [log autograder](../../lab/results/pytest-core.txt), [log test cá nhân](../../lab/results/pytest-student.txt)
+Lượt chạy ban đầu phát hiện hai lỗi. Baseline trả tên của user khác nếu dùng chung thread ID. Advanced ghi nghề dự định thành nghề hiện tại. Khóa phiên Baseline được mở rộng thành cặp user/thread. Bộ trích xuất kiểm tra từ chỉ ý định và phủ định trước khi ghi fact. Sau khi thêm B1, nhóm test cá nhân qua **6/6**, autograder qua **27/27**, toàn bộ suite qua **53/53** và checker khớp **39/39** file khóa. [Test cá nhân](../../lab/tests/student/test_agents.py), [log autograder](../../lab/results/pytest-core.txt), [log test cá nhân](../../lab/results/pytest-student.txt)
 
 ## Bonus và tự đánh giá
 
@@ -88,7 +88,13 @@ Mức tự đánh giá dự kiến là **100/100 phần bắt buộc** sau khi g
 | C9 | 5 | Bốn test scaffold có assertion và một ca ngoài dataset. |
 | C10 | 10 | Báo cáo đúng tên và ba log thực tế. Cần gắn commit khi nộp. |
 
-**Bonus dự kiến 0/10.** B1 confidence threshold, B2 memory decay và B3 live mode chưa có triển khai và bằng chứng đối chứng.
+### B1 — Confidence threshold
+
+Bộ trích xuất gắn điểm xác định cho từng fact theo câu chứa fact. Câu khẳng định thông thường nhận 0.95. Dấu hiệu do dự như “hình như”, “có lẽ”, “chưa chắc”, “không chắc”, “không nhớ rõ” hoặc “nghe nói” nhận 0.45. Advanced chỉ ghi fact nếu điểm lớn hơn hoặc bằng `confidence_threshold`, mặc định 0.7. Ngưỡng ngoài khoảng 0–1 bị từ chối.
+
+Test đối chứng hai state sạch với cùng dữ liệu. Cả hai trước tiên xác nhận đồ uống là trà sen, sau đó nhận câu “Hình như đồ uống yêu thích là cà phê.” Với ngưỡng 0.7, hồ sơ sau khi tạo lại agent vẫn giữ trà sen. Với ngưỡng 0.4, fact cà phê được chấp nhận và thành kết quả recall. Test cá nhân B1 pass cùng nhóm test offline. [Log kiểm tra B1](../../lab/results/bonus-b1.txt)
+
+Quy tắc này giải thích được nhưng không phải xác suất hiệu chuẩn từ model. Một từ do dự trong câu sẽ giảm điểm mọi fact trích từ câu đó. Ngưỡng thấp tăng khả năng ghi nhận nhưng cũng tăng nguy cơ ghi sai fact. Tự đánh giá bonus hiện tại là **3/10 dự kiến** cho B1. B2 memory decay và B3 live mode chưa triển khai.
 
 ## AI, tài liệu tham khảo và khó khăn
 

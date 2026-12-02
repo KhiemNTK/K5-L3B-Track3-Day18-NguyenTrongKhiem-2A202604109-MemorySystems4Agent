@@ -22,6 +22,13 @@ PROFILE_FIELDS = {
 }
 
 _PROFILE_KEYS_BY_LABEL = {label: key for key, label in PROFILE_FIELDS.items()}
+_HYPOTHETICAL_PATTERN = re.compile(r"\b(?:sẽ|dự định|dự kiến|định|muốn|tính|nếu)\b", re.IGNORECASE)
+_RECALL_PROMPT_PATTERN = re.compile(
+    r"\b(?:nhắc lại|nhắc giúp|nhớ lại|thử nhớ lại)\b|^tóm tắt\b|"
+    r"\bhãy\s+(?:nhắc|kể lại|liệt kê)\b|"
+    r"\b(?:là gì|ở đâu|như thế nào|con gì|uống gì|ăn gì)\b",
+    re.IGNORECASE,
+)
 _ROLE_PATTERN = re.compile(
     r"\b((?:[a-zA-ZÀ-ỹ0-9.+#/-]+\s+){0,2}"
     r"(?:engineer|manager|developer|scientist|analyst|designer|architect|"
@@ -123,13 +130,17 @@ def _location_updates(clause: str) -> str | None:
         clause,
         re.IGNORECASE,
     )
-    if correction:
+    if correction and not _HYPOTHETICAL_PATTERN.search(clause, 0, correction.end()):
         return locations[-1][0]
 
     for location, position in locations:
         before = clause[:position]
         after = clause[position + len(location):]
-        if re.search(r"\b(?:không còn|không|chưa|đừng|trước đây|lúc đầu|ban đầu)\b", before, re.IGNORECASE):
+        if _HYPOTHETICAL_PATTERN.search(before) or re.search(
+            r"\b(?:không còn|không|chưa|đừng|trước đây|lúc đầu|ban đầu)\b",
+            before,
+            re.IGNORECASE,
+        ):
             continue
         if re.search(r"\b(?:chỉ là|đi họp|bay ra|du lịch|ghé thăm|tới thăm|làm việc ở)\b", clause, re.IGNORECASE):
             continue
@@ -148,22 +159,28 @@ def _location_updates(clause: str) -> str | None:
 
 
 def _profession_update(clause: str) -> str | None:
-    role = _ROLE_PATTERN.search(clause)
-    if not role:
-        return None
-
-    before_role = clause[:role.start()]
     if re.search(r"\b(?:không còn|không phải|chỉ là câu đùa|đùa với|hay là chuyển sang)\b", clause, re.IGNORECASE):
         return None
-    context = re.search(
-        r"(?:\b(?:mình|tôi)\b.{0,80}\b(?:làm|là)|"
-        r"\b(?:đang\s+)?làm|"
-        r"\bnghề(?: nghiệp)?(?: hiện tại)?(?: của mình)?\s+(?:thì\s+)?(?:vẫn\s+)?là|"
-        r"\bchuyển sang)\s*$",
-        before_role,
-        re.IGNORECASE,
+
+    context_patterns = (
+        re.compile(r"\b(?:mình|tôi)\b.{0,80}\b(?:làm|là)\s+", re.IGNORECASE),
+        re.compile(
+            r"\bnghề(?: nghiệp)?(?: hiện tại)?(?: của mình)?\s+(?:thì\s+)?(?:vẫn\s+)?là\s+",
+            re.IGNORECASE,
+        ),
+        re.compile(r"\bchuyển sang\s+", re.IGNORECASE),
     )
-    return normalize_text(role.group(1)) if context else None
+    for pattern in context_patterns:
+        for context in pattern.finditer(clause):
+            prefix = clause[:context.end()]
+            if _HYPOTHETICAL_PATTERN.search(prefix) or re.search(
+                r"\b(?:không|chưa|từng|trước đây)\b", prefix, re.IGNORECASE
+            ):
+                continue
+            role = _ROLE_PATTERN.match(clause[context.end():])
+            if role:
+                return normalize_text(role.group(1))
+    return None
 
 
 # shortcut: recognizes common Vietnamese profile phrasings, expand patterns when new wording needs support.
@@ -188,7 +205,7 @@ def extract_profile_updates(message: str) -> dict[str, str]:
 
     updates: dict[str, str] = {}
     for sentence in split_sentences(message):
-        if sentence.endswith("?"):
+        if sentence.endswith("?") or _RECALL_PROMPT_PATTERN.search(sentence):
             continue
 
         name = _capture(

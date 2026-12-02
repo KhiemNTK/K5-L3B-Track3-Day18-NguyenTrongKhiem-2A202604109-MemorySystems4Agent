@@ -14,6 +14,7 @@ class SessionState:
     messages: list[dict[str, str]] = field(default_factory=list)
     token_usage: int = 0
     prompt_tokens_processed: int = 0
+    facts: dict[str, str] = field(default_factory=dict)
 
 
 class BaselineAgent:
@@ -29,6 +30,7 @@ class BaselineAgent:
         self.config = config or load_config()
         self.force_offline = force_offline
         self.sessions: dict[str, SessionState] = {}
+        self.thread_scopes: dict[str, set[str]] = {}
 
         # (Tuỳ chọn, bonus) bật live mode khi config cho phép, ví dụ:
         # if not force_offline and self.config.live_mode:
@@ -47,17 +49,23 @@ class BaselineAgent:
         - có thể thêm key khác, ví dụ `"prompt_tokens"`, `"mode"`
         """
 
-        return self._reply_offline(thread_id, message)
+        scoped_id = f"{len(user_id)}:{user_id}{thread_id}"
+        self.thread_scopes.setdefault(thread_id, set()).add(scoped_id)
+        return self._reply_offline(scoped_id, message)
 
     def token_usage(self, thread_id: str) -> int:
         # TODO CP2: return cumulative agent token count for one thread.
-        session = self.sessions.get(thread_id)
-        return session.token_usage if session else 0
+        return sum(
+            self.sessions[scoped_id].token_usage
+            for scoped_id in self.thread_scopes.get(thread_id, ())
+        )
 
     def prompt_token_usage(self, thread_id: str) -> int:
         # TODO CP2: estimate how much prompt context this baseline kept processing.
-        session = self.sessions.get(thread_id)
-        return session.prompt_tokens_processed if session else 0
+        return sum(
+            self.sessions[scoped_id].prompt_tokens_processed
+            for scoped_id in self.thread_scopes.get(thread_id, ())
+        )
 
     def compaction_count(self, thread_id: str) -> int:
         # Baseline has no compact memory.
@@ -80,10 +88,7 @@ class BaselineAgent:
         session = self.sessions.setdefault(thread_id, SessionState())
         session.messages.append({"role": "user", "content": message})
 
-        facts: dict[str, str] = {}
-        for item in session.messages:
-            if item["role"] == "user":
-                facts.update(extract_profile_updates(item["content"]))
+        session.facts.update(extract_profile_updates(message))
 
         question = normalize_text(message).casefold()
         field_markers = {
@@ -109,7 +114,7 @@ class BaselineAgent:
         )
         if is_recall and requested:
             response = "; ".join(
-                f"{PROFILE_FIELDS[key]}: {facts.get(key, 'chưa được nhắc tới trong thread này')}"
+                f"{PROFILE_FIELDS[key]}: {session.facts.get(key, 'chưa được nhắc tới trong thread này')}"
                 for key in requested
             )
         elif is_recall:
@@ -118,7 +123,7 @@ class BaselineAgent:
             response = "Mình đã ghi nhận thông tin trong thread này."
 
         session.prompt_tokens_processed += estimate_tokens(
-            "\n".join(item["content"] for item in session.messages)
+            "\n".join(f"{item['role']}: {item['content']}" for item in session.messages)
         )
         session.messages.append({"role": "assistant", "content": response})
         session.token_usage += estimate_tokens(message) + estimate_tokens(response)

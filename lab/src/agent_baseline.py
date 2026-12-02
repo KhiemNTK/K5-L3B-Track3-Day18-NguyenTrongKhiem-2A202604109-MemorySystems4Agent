@@ -4,8 +4,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from config import LabConfig, load_config
-from memory_store import estimate_tokens
+from memory_store import PROFILE_FIELDS, estimate_tokens, extract_profile_updates
 from model_provider import build_chat_model
+from vi_text import normalize_text
 
 
 @dataclass
@@ -46,15 +47,17 @@ class BaselineAgent:
         - có thể thêm key khác, ví dụ `"prompt_tokens"`, `"mode"`
         """
 
-        raise NotImplementedError
+        return self._reply_offline(thread_id, message)
 
     def token_usage(self, thread_id: str) -> int:
         # TODO CP2: return cumulative agent token count for one thread.
-        raise NotImplementedError
+        session = self.sessions.get(thread_id)
+        return session.token_usage if session else 0
 
     def prompt_token_usage(self, thread_id: str) -> int:
         # TODO CP2: estimate how much prompt context this baseline kept processing.
-        raise NotImplementedError
+        session = self.sessions.get(thread_id)
+        return session.prompt_tokens_processed if session else 0
 
     def compaction_count(self, thread_id: str) -> int:
         # Baseline has no compact memory.
@@ -74,7 +77,52 @@ class BaselineAgent:
         - Never remember facts across different thread ids
         """
 
-        raise NotImplementedError
+        session = self.sessions.setdefault(thread_id, SessionState())
+        session.messages.append({"role": "user", "content": message})
+
+        facts: dict[str, str] = {}
+        for item in session.messages:
+            if item["role"] == "user":
+                facts.update(extract_profile_updates(item["content"]))
+
+        question = normalize_text(message).casefold()
+        field_markers = {
+            "name": ("tên",),
+            "location": ("ở đâu", "nơi ở", "sống ở", "đang ở"),
+            "profession": ("nghề", "công việc", "làm gì"),
+            "response_style": ("style", "phong cách", "kiểu trả lời", "trả lời như thế nào"),
+            "interests": ("mối quan tâm", "quan tâm chính", "quan tâm nhiều", "thích gì"),
+            "favorite_drink": ("đồ uống", "uống gì"),
+            "favorite_food": ("món ăn", "ăn gì"),
+            "pet": ("thú cưng", "nuôi con gì", "con gì"),
+        }
+        requested = [
+            key
+            for key, markers in field_markers.items()
+            if any(marker in question for marker in markers)
+        ]
+        if any(phrase in question for phrase in ("mình là ai", "mô tả mình", "tóm tắt về mình")):
+            requested = list(PROFILE_FIELDS)
+
+        is_recall = "?" in message or any(
+            phrase in question for phrase in ("nhắc lại", "nhớ lại", "mô tả mình", "tóm tắt về mình")
+        )
+        if is_recall and requested:
+            response = "; ".join(
+                f"{PROFILE_FIELDS[key]}: {facts.get(key, 'chưa được nhắc tới trong thread này')}"
+                for key in requested
+            )
+        elif is_recall:
+            response = "Trong thread này chưa có đủ thông tin để trả lời câu hỏi đó."
+        else:
+            response = "Mình đã ghi nhận thông tin trong thread này."
+
+        session.prompt_tokens_processed += estimate_tokens(
+            "\n".join(item["content"] for item in session.messages)
+        )
+        session.messages.append({"role": "assistant", "content": response})
+        session.token_usage += estimate_tokens(message) + estimate_tokens(response)
+        return {"response": response, "mode": "offline"}
 
     def _maybe_build_langchain_agent(self):
         """TUỲ CHỌN (bonus live mode) — bỏ qua được nếu chỉ làm offline.

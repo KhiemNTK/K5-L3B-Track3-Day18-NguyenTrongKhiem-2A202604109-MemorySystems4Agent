@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -212,3 +213,61 @@ def test_volatile_preferences_expire_and_reconfirmation_refreshes_ttl(
     assert "cacao" not in legacy_after_expiry.reply(
         "legacy", "recall", "Đồ uống yêu thích là gì?"
     )["response"]
+
+
+def test_live_mode_routes_through_provider_and_reports_usage(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = replace(make_config(tmp_path), live_mode=True)
+
+    class FakeChatModel:
+        def __init__(self) -> None:
+            self.messages = []
+
+        def invoke(self, messages):
+            self.messages = messages
+            return SimpleNamespace(
+                content="Tên bạn là Lan Anh.",
+                usage_metadata={"input_tokens": 13, "output_tokens": 5},
+            )
+
+    fake_model = FakeChatModel()
+    monkeypatch.setattr(agent_advanced, "build_chat_model", lambda provider: fake_model)
+    agent = AdvancedAgent(config, force_offline=False)
+    answer = agent.reply("user", "live-thread", "Mình tên là Lan Anh. Mình tên gì?")
+
+    assert answer["mode"] == "live"
+    assert answer["response"] == "Tên bạn là Lan Anh."
+    assert answer["provider_input_tokens"] == 13
+    assert answer["provider_output_tokens"] == 5
+    assert answer["provider_total_tokens"] == 18
+    assert answer["latency_seconds"] >= 0
+    assert "Tên: Lan Anh" in fake_model.messages[0]["content"]
+    assert fake_model.messages[-1] == {"role": "user", "content": "Mình tên là Lan Anh. Mình tên gì?"}
+    expected_tokens = estimate_tokens("Mình tên là Lan Anh. Mình tên gì?") + estimate_tokens(
+        answer["response"]
+    )
+    assert agent.token_usage("live-thread") == expected_tokens
+
+    offline = AdvancedAgent(replace(config, state_dir=tmp_path / "offline"), force_offline=True)
+    offline.reply("user", "offline-thread", "Mình tên là Lan Anh.")
+    offline_recall = offline.reply("user", "offline-recall", "Mình tên gì?")
+    assert offline_recall["mode"] == "offline"
+    assert "Lan Anh" in offline_recall["response"]
+
+    class FailingChatModel:
+        def invoke(self, messages):
+            raise RuntimeError("provider unavailable")
+
+    monkeypatch.setattr(agent_advanced, "build_chat_model", lambda provider: FailingChatModel())
+    failed = AdvancedAgent(replace(config, state_dir=tmp_path / "failed"), force_offline=False)
+    with pytest.raises(RuntimeError, match="provider unavailable"):
+        failed.reply("user", "retryable-thread", "Mình tên là Lan Anh.")
+    memory_id = failed._memory_thread_id("user", "retryable-thread")
+    assert failed.compact_memory.context(memory_id) == {
+        "messages": [],
+        "summary": "",
+        "compactions": 0,
+    }
+    assert failed.token_usage("retryable-thread") == 0

@@ -5,7 +5,7 @@
 - Họ và tên: Nguyễn Trọng Khiêm
 - MSSV: 2A202604109
 - [Repository cá nhân](https://github.com/KhiemNTK/K5-L3B-Track3-Day18-NguyenTrongKhiem-2A202604109-MemorySystems4Agent)
-- Phiên bản đã đo là working tree trên commit nền `b1fb61a4d66aa56729ff6089dd59ff3c0b69f06a`. Patch ID của thay đổi ở mã nguồn và test cá nhân là `f0667a69895dd24e4c149dad282ebceec6820293`. Lấy lại mã này bằng `git diff b1fb61a -- lab/src lab/tests/student/test_agents.py | git patch-id --stable` trong Git Bash. Commit bài nộp cần được cập nhật sau khi lưu phiên bản cuối.
+- Phiên bản đã đo là commit nền `8d8faec2a61bdfc5b9eb48ce16a0cd78c2b83910` cộng working-tree patch `05787516115b64ad106915d1aae5291cc0864a4f` cho `lab/src` và `lab/tests/student/test_agents.py`. Lấy lại patch bằng `git diff HEAD -- lab/src lab/tests/student/test_agents.py | git patch-id --stable`. Khi commit phiên bản cuối, cập nhật mốc này bằng commit hash đã nộp.
 - Lần đo ngày 02/12/2026 dùng Windows, Python 3.12.10, pytest 9.2.0, python-dotenv 1.2.4 và tabulate 0.10.0 đã có trên máy. Tùy chọn `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1` giới hạn pytest ở các plugin cần cho bài lab.
 
 Chuẩn bị môi trường theo [README](../../README.md) và cài bộ offline bằng `python -m pip install -r lab/config/requirements.txt`. Các lệnh kiểm chứng chạy từ thư mục gốc repo.
@@ -70,12 +70,13 @@ Mức tăng hồ sơ 586 byte và 284 byte đo kích thước file trên đĩa c
 | `test_profile_correction_ignores_questions_and_future_jobs` | Ca ngoài dataset cập nhật nghề và nơi ở, bỏ địa điểm đi họp, dự định, phủ định và câu recall thiếu dấu hỏi. Kiểm tra cả file và response sau khi tạo lại instance. |
 | `test_confidence_threshold_keeps_uncertain_fact_from_overwriting_confirmed_fact` | Cùng input và hai ngưỡng cho kết quả lưu/recall khác nhau theo độ chắc chắn. |
 | `test_volatile_preferences_expire_and_reconfirmation_refreshes_ttl` | Đồng hồ giả xác nhận hết hạn đúng ngày 30, xóa fact, gia hạn khi xác nhận lại và di trú hồ sơ cũ. |
+| `test_live_mode_routes_through_provider_and_reports_usage` | Model giả kiểm tra prompt, usage và rollback; cùng fact được recall offline ở thread mới. |
 
-Lượt chạy ban đầu phát hiện hai lỗi. Baseline trả tên của user khác nếu dùng chung thread ID. Advanced ghi nghề dự định thành nghề hiện tại. Khóa phiên Baseline được mở rộng thành cặp user/thread. Bộ trích xuất kiểm tra từ chỉ ý định và phủ định trước khi ghi fact. Sau B1 và B2, nhóm test cá nhân qua **7/7**, autograder qua **27/27**, toàn bộ suite qua **54/54** và checker khớp **39/39** file khóa. [Test cá nhân](../../lab/tests/student/test_agents.py), [log autograder](../../lab/results/pytest-core.txt), [log test cá nhân](../../lab/results/pytest-student.txt)
+Lượt chạy ban đầu phát hiện hai lỗi. Baseline trả tên của user khác nếu dùng chung thread ID. Advanced ghi nghề dự định thành nghề hiện tại. Khóa phiên Baseline được mở rộng thành cặp user/thread. Bộ trích xuất kiểm tra từ chỉ ý định và phủ định trước khi ghi fact. Bản kiểm cuối: test cá nhân **8/8**, autograder **27/27**, toàn bộ suite **55/55**, checker **39/39** file khóa. Hai lần benchmark offline cho output giống hệt nhau. [Test cá nhân](../../lab/tests/student/test_agents.py), [log autograder](../../lab/results/pytest-core.txt), [log toàn bộ](../../lab/results/pytest-all.txt), [log benchmark](../../lab/results/benchmark.txt)
 
 ## Bonus và tự đánh giá
 
-Mức tự đánh giá dự kiến là **100/100 phần bắt buộc** sau khi gắn commit nộp và xác nhận nội dung báo cáo ở C10. Các nội dung kỹ thuật của C1–C10 đã có bằng chứng local. Điểm chính thức do người chấm quyết định qua code, log và vấn đáp. [Rubric](../../docs/RUBRIC.md)
+Mức tự đánh giá dự kiến là **100/100 phần bắt buộc và 10/10 bonus** dựa trên code, test, benchmark, báo cáo và smoke test live có trong repo. Đây là tự đánh giá; điểm chính thức do người chấm quyết định qua code, log và vấn đáp. [Rubric](../../docs/RUBRIC.md)
 
 | Tiêu chí | Điểm rubric | Bằng chứng local |
 |---|---:|---|
@@ -86,9 +87,9 @@ Mức tự đánh giá dự kiến là **100/100 phần bắt buộc** sau khi g
 | C5 | 15 | Advanced tái tạo instance từ cùng state, đo cả profile, summary và recent. |
 | C6 | 10 | Correction thắng fact cũ, lọc nhiễu, kiểm tra cả response và hồ sơ. |
 | C7 | 10 | Hai bảng đủ sáu chỉ số, công thức recall và quality có giới hạn rõ. |
-| C8 | 10 | Test spy kiểm tra giao thức, hai lượt benchmark trên state sạch trùng kết quả. |
+| C8 | 10 | Test spy kiểm tra giao thức; [hai benchmark trên state sạch](../../lab/results/benchmark.txt) và [lần chạy lặp](../../lab/results/benchmark-repeat.txt) trùng kết quả. |
 | C9 | 5 | Bốn test scaffold có assertion và một ca ngoài dataset. |
-| C10 | 10 | Báo cáo đúng tên và ba log thực tế. Cần gắn commit khi nộp. |
+| C10 | 10 | Báo cáo đúng tên; [core](../../lab/results/pytest-core.txt), [student](../../lab/results/pytest-student.txt), [full suite](../../lab/results/pytest-all.txt), [frozen](../../lab/results/frozen-check.txt) và benchmark logs có kết quả chạy thật. Cần gắn commit khi nộp. |
 
 ### B1 — Confidence threshold
 
@@ -104,7 +105,15 @@ Quy tắc này giải thích được nhưng không phải xác suất hiệu ch
 
 Test với đồng hồ giả xác nhận cả hai preference còn dùng được ngày 29, hết hạn chính xác ngày 30, được xóa khỏi file, và đồ uống được xác nhận lại thì còn hiệu lực thêm 29 ngày. Test cũng nạp hồ sơ cũ chưa có metadata rồi kiểm tra chu kỳ hết hạn. [Log kiểm tra B2](../../lab/results/bonus-b2.txt)
 
-TTL cố định giảm độ phức tạp và tái lập được nhưng có thể quên sở thích vẫn còn đúng nếu người dùng lâu ngày không xác nhận. Chỉ hai preference dễ đổi chịu decay. Tự đánh giá bonus hiện tại là **6/10 dự kiến** gồm B1 và B2. B3 live mode chưa triển khai.
+TTL cố định giảm độ phức tạp và tái lập được nhưng có thể quên sở thích vẫn còn đúng nếu người dùng lâu ngày không xác nhận. Chỉ hai preference dễ đổi chịu decay. B1 và B2 có đối chứng xác định, đủ bằng chứng local để tự đánh giá **6/10 dự kiến**. B3 được kiểm tra thêm bằng provider thật như dưới đây.
+
+### B3 — Live mode
+
+Advanced khởi tạo provider từ `LabConfig.model` khi `live_mode=True` và không bị ép offline. Luồng live dùng cùng bước extraction, B1 confidence threshold, B2 expiry, hồ sơ và compact history như offline. Prompt gửi gồm chỉ dẫn hệ thống, fact còn hiệu lực, summary và recent messages. Response trả về mode, prompt estimate, token input/output provider báo và latency của lần gọi. Khi provider lỗi hoặc trả response rỗng, lượt user bị rollback khỏi compact history và lỗi được trả lên caller.
+
+Test model giả kiểm tra prompt, routing, usage, ép offline và rollback khi provider lỗi. [Test B3](../../lab/tests/student/test_agents.py) Ngày 02/12/2026, smoke test thật dùng OpenRouter `openai/gpt-4o-mini` với tên giả lập `Lan Anh`: agent lưu hồ sơ trong thread học, rồi recall đúng ở thread mới. Hai request báo tổng 108 input tokens, 28 output tokens và latency 2.815 s / 1.192 s. Cùng chuỗi fact/recall ở offline cũng lưu hồ sơ và recall đúng ở thread mới, với 20 prompt tokens ước lượng. [Log B3 đã bỏ credential](../../lab/results/bonus-b3.txt)
+
+Theo giá niêm yết tại thời điểm ghi log ($0.15/M input, $0.60/M output), hai request ước tính khoảng **$0.000033 USD**, chưa tính phí mua credit hoặc thuế. [Giá model trên OpenRouter](https://openrouter.ai/openai/gpt-4o-mini/providers). Mỗi lượt live có thể gửi lại profile và phần hội thoại liên quan nên chi phí tăng theo prompt; giá, định tuyến và chất lượng có thể đổi theo thời điểm. Smoke test dùng dữ liệu tổng hợp và không ghi key vào log.
 
 ## AI, tài liệu tham khảo và khó khăn
 

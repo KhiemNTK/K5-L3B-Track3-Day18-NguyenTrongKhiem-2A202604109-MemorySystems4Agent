@@ -1,0 +1,30 @@
+# B3 — Live mode smoke test
+
+Date: 2026-12-02  
+Provider/model: OpenRouter / `openai/gpt-4o-mini`  
+Test data: synthetic user only (`Lan Anh`); no personal data was sent.
+
+## Procedure
+
+The configured key was loaded internally by `config.py` from the local `.env`; it was not printed or written to this log. `LAB_FORCE_OFFLINE=0` was set for the smoke-test process only. The agent saved `Mình tên là Lan Anh.` in a learning thread, then answered `Mình tên gì?` in a different thread. The same sequence was repeated with `force_offline=True` and a fresh state directory.
+
+## Result
+
+| Mode | Provider calls | Profile persisted | Recall in new thread | Input tokens | Output tokens | Latency |
+| --- | ---: | --- | --- | ---: | ---: | --- |
+| Live | 2 | PASS | PASS | 108 | 28 | 2.815 s; 1.192 s |
+| Offline | 0 | PASS | PASS | 20 estimated prompt tokens | n/a | n/a |
+
+Both modes recalled the synthetic fact across threads. The live requests reported 108 input and 28 output tokens total. At the listed GPT-4o mini rates of $0.15/M input and $0.60/M output, the estimated inference charge for these calls is about **$0.000033 USD**, before any credit-purchase fees or taxes. Rates can change; longer profile and conversation context increases input usage. [OpenRouter model pricing](https://openrouter.ai/openai/gpt-4o-mini/providers)
+
+## Reproduction
+
+Keep the API key only in the local `.env`; do not print or commit it. In PowerShell, enable live mode for the current process and run the same synthetic fact/recall sequence in separate threads:
+
+```powershell
+$env:LAB_FORCE_OFFLINE = '0'
+$env:LAB_STATE_DIR = "$PWD/state/b3-live-smoke"
+python -X utf8 -B -c "import sys; sys.path.insert(0,'lab/src'); from config import load_config; from agent_advanced import AdvancedAgent; a=AdvancedAgent(load_config(), force_offline=False); a.reply('synthetic-lab-user','learn','Mình tên là Lan Anh.'); r=a.reply('synthetic-lab-user','separate-recall','Mình tên gì?'); print('mode='+r['mode']); print('recall_match='+str('Lan Anh' in r['response']))"
+```
+
+The local state directory contains synthetic demo data and is gitignored. B3 is verified for this provider/model configuration; availability, response quality and billed price may vary by provider routing and over time.

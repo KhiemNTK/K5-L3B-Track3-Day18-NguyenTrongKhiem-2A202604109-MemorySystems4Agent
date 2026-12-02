@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
+import agent_advanced
 from agent_advanced import AdvancedAgent
 from agent_baseline import BaselineAgent
 from config import load_config
@@ -161,3 +163,52 @@ def test_confidence_threshold_keeps_uncertain_fact_from_overwriting_confirmed_fa
     permissive_after_restart = AdvancedAgent(permissive_config)
     assert "trà sen" in cautious_after_restart.reply("user", "recall", "Đồ uống yêu thích là gì?")["response"]
     assert "cà phê" in permissive_after_restart.reply("user", "recall", "Đồ uống yêu thích là gì?")["response"]
+
+
+def test_volatile_preferences_expire_and_reconfirmation_refreshes_ttl(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    monkeypatch.setattr(agent_advanced, "utc_now", lambda: now)
+    config = make_config(tmp_path)
+    agent = AdvancedAgent(config, force_offline=True)
+    agent.reply("user", "learn", "Đồ uống yêu thích là trà sen. Món ăn yêu thích là mì Quảng.")
+    profile_path = agent.profile_store.path_for("user")
+    assert "2026-01-01T00:00:00Z" in profile_path.read_text(encoding="utf-8")
+
+    now += timedelta(days=29)
+    before_expiry = AdvancedAgent(config, force_offline=True)
+    answer = before_expiry.reply("user", "recall", "Nhắc lại đồ uống và món ăn yêu thích.")["response"]
+    assert "trà sen" in answer and "mì Quảng" in answer
+
+    now += timedelta(days=1)
+    at_expiry = AdvancedAgent(config, force_offline=True)
+    expired = at_expiry.reply("user", "recall", "Đồ uống và món ăn yêu thích là gì?")["response"]
+    assert "trà sen" not in expired and "mì Quảng" not in expired
+    assert "chưa có trong hồ sơ" in expired
+    stored_after_expiry = at_expiry.profile_store.read_text("user")
+    assert "trà sen" not in stored_after_expiry and "mì Quảng" not in stored_after_expiry
+
+    now += timedelta(days=1)
+    reconfirmed = AdvancedAgent(config, force_offline=True)
+    reconfirmed.reply("user", "learn", "Đồ uống yêu thích là cà phê.")
+    now += timedelta(days=29)
+    still_fresh = AdvancedAgent(config, force_offline=True)
+    answer = still_fresh.reply("user", "recall", "Đồ uống yêu thích là gì?")["response"]
+    assert "cà phê" in answer
+
+    now += timedelta(days=1)
+    expired_again = AdvancedAgent(config, force_offline=True)
+    answer = expired_again.reply("user", "recall", "Đồ uống yêu thích là gì?")["response"]
+    assert "cà phê" not in answer
+
+    legacy = AdvancedAgent(config, force_offline=True)
+    legacy.profile_store.write_text("legacy", "- Đồ uống yêu thích: cacao\n")
+    assert "cacao" in legacy.reply("legacy", "recall", "Đồ uống yêu thích là gì?")["response"]
+    assert "2026-03-03T00:00:00Z" in legacy.profile_store.read_text("legacy")
+    now += timedelta(days=30)
+    legacy_after_expiry = AdvancedAgent(config, force_offline=True)
+    assert "cacao" not in legacy_after_expiry.reply(
+        "legacy", "recall", "Đồ uống yêu thích là gì?"
+    )["response"]

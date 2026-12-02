@@ -1,0 +1,6 @@
+Command: python -X utf8 -B lab/tools/test_lab.py lab/tests/student/test_agents.py -k volatile_preferences -q
+
+Fake-clock comparison: preferences are available through day 29, expire at day 30, and become fresh again after reconfirmation. Legacy profile facts receive a one-time timestamp on first read.
+
+.                                                                        [100%]
+1 passed, 6 deselected in 0.06s

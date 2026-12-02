@@ -38,7 +38,7 @@ Hai lần chạy từ state tạm sạch cho output giống nhau. Standard gồm
 | Agent | Agent tokens only | Prompt tokens processed | Cross-session recall | Response quality | Memory growth (bytes) | Compactions |
 |---|---:|---:|---:|---:|---:|---:|
 | Baseline | 3186 | 15726 | 0.00 | 0.00 | 0 | 0 |
-| Advanced | 3111 | 24142 | 0.93 | 4.64 | 459 | 0 |
+| Advanced | 3111 | 24142 | 0.93 | 4.64 | 586 | 0 |
 
 ### Long-context stress benchmark
 
@@ -59,7 +59,7 @@ Hai agent nhận cùng thứ tự hội thoại. Ngay sau mỗi hội thoại, r
 
 Ở Stress, Advanced compact 17 lần và giảm 13.008 prompt token ước lượng, tương đương 57,9% so với Baseline. Cả hai agent sinh lượng token user/assistant gần nhau. Chênh lệch prompt chủ yếu đến từ số lần context dài được xử lý lại. Recall đạt 1.00 trên ba câu hỏi về hồ sơ, kể cả khi câu hỏi nhắc đến nơi ở hoặc nghề cũ.
 
-Mức tăng hồ sơ 459 byte và 284 byte đo kích thước file trên đĩa của hai suite. RAM cho summary và recent messages nằm ngoài chỉ số này. Summary giữ các fact và ghi chú ưu tiên nên có thể bỏ chi tiết ít xuất hiện. Scorer có thể cho điểm khi response chứa cả fact mới lẫn fact cũ, vì vậy test correction kiểm tra sự vắng mặt của fact cũ trong cả response và file. Điểm quality đo mức bao phủ chuỗi. Số token là ước lượng của chương trình offline, phục vụ so sánh context giữa hai agent.
+Mức tăng hồ sơ 586 byte và 284 byte đo kích thước file trên đĩa của hai suite, gồm cả metadata B2. RAM cho summary và recent messages nằm ngoài chỉ số này. Summary giữ các fact và ghi chú ưu tiên nên có thể bỏ chi tiết ít xuất hiện. Scorer có thể cho điểm khi response chứa cả fact mới lẫn fact cũ, vì vậy test correction kiểm tra sự vắng mặt của fact cũ trong cả response và file. Điểm quality đo mức bao phủ chuỗi. Số token là ước lượng của chương trình offline, phục vụ so sánh context giữa hai agent.
 
 | Test cá nhân | Hành vi được kiểm tra |
 |---|---|
@@ -68,8 +68,10 @@ Mức tăng hồ sơ 459 byte và 284 byte đo kích thước file trên đĩa c
 | `test_cross_session_recall` | Baseline nhớ cùng thread rồi quên qua thread mới. Khi trùng thread ID, mỗi user vẫn có lịch sử riêng. Advanced nhớ sau khi tạo lại instance và tách hồ sơ theo user. |
 | `test_compact_reduces_prompt_load_on_long_thread` | Cùng chuỗi 20 lượt, Advanced có compaction và xử lý ít prompt token hơn. Summary vẫn trả lại nội dung về hàng đợi. |
 | `test_profile_correction_ignores_questions_and_future_jobs` | Ca ngoài dataset cập nhật nghề và nơi ở, bỏ địa điểm đi họp, dự định, phủ định và câu recall thiếu dấu hỏi. Kiểm tra cả file và response sau khi tạo lại instance. |
+| `test_confidence_threshold_keeps_uncertain_fact_from_overwriting_confirmed_fact` | Cùng input và hai ngưỡng cho kết quả lưu/recall khác nhau theo độ chắc chắn. |
+| `test_volatile_preferences_expire_and_reconfirmation_refreshes_ttl` | Đồng hồ giả xác nhận hết hạn đúng ngày 30, xóa fact, gia hạn khi xác nhận lại và di trú hồ sơ cũ. |
 
-Lượt chạy ban đầu phát hiện hai lỗi. Baseline trả tên của user khác nếu dùng chung thread ID. Advanced ghi nghề dự định thành nghề hiện tại. Khóa phiên Baseline được mở rộng thành cặp user/thread. Bộ trích xuất kiểm tra từ chỉ ý định và phủ định trước khi ghi fact. Sau khi thêm B1, nhóm test cá nhân qua **6/6**, autograder qua **27/27**, toàn bộ suite qua **53/53** và checker khớp **39/39** file khóa. [Test cá nhân](../../lab/tests/student/test_agents.py), [log autograder](../../lab/results/pytest-core.txt), [log test cá nhân](../../lab/results/pytest-student.txt)
+Lượt chạy ban đầu phát hiện hai lỗi. Baseline trả tên của user khác nếu dùng chung thread ID. Advanced ghi nghề dự định thành nghề hiện tại. Khóa phiên Baseline được mở rộng thành cặp user/thread. Bộ trích xuất kiểm tra từ chỉ ý định và phủ định trước khi ghi fact. Sau B1 và B2, nhóm test cá nhân qua **7/7**, autograder qua **27/27**, toàn bộ suite qua **54/54** và checker khớp **39/39** file khóa. [Test cá nhân](../../lab/tests/student/test_agents.py), [log autograder](../../lab/results/pytest-core.txt), [log test cá nhân](../../lab/results/pytest-student.txt)
 
 ## Bonus và tự đánh giá
 
@@ -94,7 +96,15 @@ Bộ trích xuất gắn điểm xác định cho từng fact theo câu chứa f
 
 Test đối chứng hai state sạch với cùng dữ liệu. Cả hai trước tiên xác nhận đồ uống là trà sen, sau đó nhận câu “Hình như đồ uống yêu thích là cà phê.” Với ngưỡng 0.7, hồ sơ sau khi tạo lại agent vẫn giữ trà sen. Với ngưỡng 0.4, fact cà phê được chấp nhận và thành kết quả recall. Test cá nhân B1 pass cùng nhóm test offline. [Log kiểm tra B1](../../lab/results/bonus-b1.txt)
 
-Quy tắc này giải thích được nhưng không phải xác suất hiệu chuẩn từ model. Một từ do dự trong câu sẽ giảm điểm mọi fact trích từ câu đó. Ngưỡng thấp tăng khả năng ghi nhận nhưng cũng tăng nguy cơ ghi sai fact. Tự đánh giá bonus hiện tại là **3/10 dự kiến** cho B1. B2 memory decay và B3 live mode chưa triển khai.
+Quy tắc này giải thích được nhưng không phải xác suất hiệu chuẩn từ model. Một từ do dự trong câu sẽ giảm điểm mọi fact trích từ câu đó. Ngưỡng thấp tăng khả năng ghi nhận nhưng cũng tăng nguy cơ ghi sai fact.
+
+### B2 — Memory decay
+
+Đồ uống và món ăn yêu thích được xem là fact có thể thay đổi. Hồ sơ lưu timestamp UTC ở dòng metadata cho hai field này. Sau 30 ngày từ lần xác nhận, fact cùng timestamp bị xóa khỏi hồ sơ và không được trả lời hoặc đưa vào prompt. Câu recall không gia hạn thời hạn. Xác nhận lại fact tạo timestamp mới. Fact trong hồ sơ cũ chưa có timestamp được đóng dấu một lần khi đọc lần đầu, nên vẫn dùng được và sau đó bắt đầu tính hạn.
+
+Test với đồng hồ giả xác nhận cả hai preference còn dùng được ngày 29, hết hạn chính xác ngày 30, được xóa khỏi file, và đồ uống được xác nhận lại thì còn hiệu lực thêm 29 ngày. Test cũng nạp hồ sơ cũ chưa có metadata rồi kiểm tra chu kỳ hết hạn. [Log kiểm tra B2](../../lab/results/bonus-b2.txt)
+
+TTL cố định giảm độ phức tạp và tái lập được nhưng có thể quên sở thích vẫn còn đúng nếu người dùng lâu ngày không xác nhận. Chỉ hai preference dễ đổi chịu decay. Tự đánh giá bonus hiện tại là **6/10 dự kiến** gồm B1 và B2. B3 live mode chưa triển khai.
 
 ## AI, tài liệu tham khảo và khó khăn
 

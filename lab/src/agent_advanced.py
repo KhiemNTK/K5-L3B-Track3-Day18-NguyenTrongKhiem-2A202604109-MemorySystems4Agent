@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from config import LabConfig, load_config
@@ -15,6 +16,13 @@ from model_provider import build_chat_model
 from vi_text import normalize_text
 
 _PROFILE_KEYS_BY_LABEL = {label: key for key, label in PROFILE_FIELDS.items()}
+_DECAYED_PROFILE_FIELDS = frozenset({"favorite_drink", "favorite_food"})
+_PROFILE_TTL = timedelta(days=30)
+_FRESHNESS_PREFIX = "- Fact updated at ("
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
 
 
 def _parse_profile_facts(profile_text: str) -> dict[str, str]:
@@ -128,8 +136,13 @@ class AdvancedAgent:
         - Include recent kept messages
         """
 
-        profile = self.profile_store.read_text(user_id)
         context = self.compact_memory.context(self._memory_thread_id(user_id, thread_id))
+        self._read_profile_facts(user_id)
+        profile = "\n".join(
+            line
+            for line in self.profile_store.read_text(user_id).splitlines()
+            if not line.startswith(_FRESHNESS_PREFIX)
+        )
         prompt_parts = [profile] if profile else []
         if context["summary"]:
             prompt_parts.append(str(context["summary"]))
@@ -202,7 +215,27 @@ class AdvancedAgent:
         return f"{len(user_id)}:{user_id}{thread_id}"
 
     def _read_profile_facts(self, user_id: str) -> dict[str, str]:
-        return _parse_profile_facts(self.profile_store.read_text(user_id))
+        profile_text = self.profile_store.read_text(user_id)
+        facts = _parse_profile_facts(profile_text)
+        freshness = self._parse_profile_freshness(profile_text)
+
+        legacy_fields = _DECAYED_PROFILE_FIELDS.intersection(facts).difference(freshness)
+        if legacy_fields:
+            now = utc_now()
+            freshness.update({key: now for key in legacy_fields})
+            self._write_profile(user_id, profile_text, facts, freshness)
+
+        now = utc_now()
+        expired_fields = []
+        for key in _DECAYED_PROFILE_FIELDS.intersection(facts):
+            updated_at = freshness.get(key)
+            if updated_at is not None and now - updated_at >= _PROFILE_TTL:
+                del facts[key]
+                freshness.pop(key, None)
+                expired_fields.append(key)
+        if expired_fields:
+            self._write_profile(user_id, profile_text, facts, freshness)
+        return facts
 
     def _persist_profile_updates(self, user_id: str, updates: dict[str, str]) -> None:
         if not updates:
@@ -211,15 +244,53 @@ class AdvancedAgent:
         profile_text = self.profile_store.read_text(user_id)
         facts = _parse_profile_facts(profile_text)
         facts.update(updates)
+        freshness = self._parse_profile_freshness(profile_text)
+        now = utc_now()
+        for key in _DECAYED_PROFILE_FIELDS.intersection(updates):
+            freshness[key] = now
+
+        self._write_profile(user_id, profile_text, facts, freshness)
+
+    @staticmethod
+    def _parse_profile_freshness(profile_text: str) -> dict[str, datetime]:
+        freshness: dict[str, datetime] = {}
+        for line in profile_text.splitlines():
+            if not line.startswith(_FRESHNESS_PREFIX):
+                continue
+            field, separator, value = line[len(_FRESHNESS_PREFIX):].partition("): ")
+            if field not in _DECAYED_PROFILE_FIELDS or not separator:
+                continue
+            try:
+                timestamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            if timestamp.tzinfo is not None:
+                freshness[field] = timestamp
+        return freshness
+
+    def _write_profile(
+        self,
+        user_id: str,
+        profile_text: str,
+        facts: dict[str, str],
+        freshness: dict[str, datetime],
+    ) -> None:
         known_prefixes = tuple(f"- {label}:" for label in PROFILE_FIELDS.values())
         preserved_lines = [
             line for line in profile_text.splitlines()
-            if line.strip() and not line.strip().startswith(known_prefixes)
+            if line.strip()
+            and not line.strip().startswith(known_prefixes)
+            and not line.startswith(_FRESHNESS_PREFIX)
         ]
         preserved_lines.extend(
             f"- {PROFILE_FIELDS[key]}: {facts[key]}"
             for key in PROFILE_FIELDS
             if key in facts
+        )
+        preserved_lines.extend(
+            f"{_FRESHNESS_PREFIX}{key}): {freshness[key].astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')}"
+            for key in sorted(_DECAYED_PROFILE_FIELDS)
+            if key in facts and key in freshness
         )
         self.profile_store.write_text(user_id, "\n".join(preserved_lines))
 
